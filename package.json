@@ -1,0 +1,23 @@
+{
+  "name": "simplycode",
+  "version": "0.1.0",
+  "description": "SimplyCode CLI — launch coding agents with affordable LLM inference",
+  "type": "module",
+  "bin": {
+    "simplycode": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0"
+  }
+}
