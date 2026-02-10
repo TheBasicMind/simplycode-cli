@@ -7,32 +7,41 @@
  */
 
 import { spawn } from 'node:child_process';
+import * as clack from '@clack/prompts';
+import { getValidToken } from './auth.js';
+import { getGatewayUrl } from './gateway-client.js';
 
-const GATEWAY_URL = process.env.SIMPLYCODE_GATEWAY_URL || 'http://localhost:8080';
+const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue'];
+
+function filterArgs(args: string[]): string[] {
+  return args.slice(2).filter((arg) => !CLI_FLAGS.includes(arg));
+}
 
 /**
  * Spawn Claude Code with ANTHROPIC_BASE_URL pointing at the SimplyCode gateway.
  */
 export async function launchClaude(): Promise<void> {
-  console.log('Launching Claude Code with SimplyCode gateway...');
-  console.log(`Gateway: ${GATEWAY_URL}`);
-  console.log('');
+  const gatewayUrl = getGatewayUrl();
+  const accessToken = await getValidToken();
 
-  const child = spawn('claude', process.argv.slice(2).filter(a => a !== '--claude'), {
+  clack.log.info(`Launching Claude Code with SimplyCode backend`);
+  clack.log.step(`Gateway: ${gatewayUrl}`);
+
+  const child = spawn('claude', filterArgs(process.argv), {
     stdio: 'inherit',
     env: {
       ...process.env,
-      ANTHROPIC_BASE_URL: GATEWAY_URL,
-      // TODO: inject access token from stored auth
+      ANTHROPIC_BASE_URL: gatewayUrl,
+      ANTHROPIC_API_KEY: accessToken,
     },
   });
 
   child.on('error', (err) => {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      console.error('Claude Code CLI not found. Install it with:');
+      clack.log.error('Claude Code CLI not found. Install it with:');
       console.error('  npm install -g @anthropic-ai/claude-code');
     } else {
-      console.error('Failed to launch Claude Code:', err.message);
+      clack.log.error(`Failed to launch Claude Code: ${err.message}`);
     }
     process.exit(1);
   });
@@ -46,27 +55,28 @@ export async function launchClaude(): Promise<void> {
  * Spawn Continue CLI configured to use the SimplyCode gateway.
  */
 export async function launchContinue(): Promise<void> {
-  console.log('Launching Continue with SimplyCode gateway...');
-  console.log(`Gateway: ${GATEWAY_URL}`);
-  console.log('');
+  const gatewayUrl = getGatewayUrl();
+  const accessToken = await getValidToken();
 
-  // TODO: session context transfer from Claude Code
-  // TODO: generate/update Continue config pointing at gateway
+  clack.log.info(`Launching Continue with SimplyCode backend`);
+  clack.log.step(`Gateway: ${gatewayUrl}`);
 
-  const child = spawn('continue', process.argv.slice(2).filter(a => a !== '--continue'), {
+  // TODO: generate/update Continue config.yaml pointing at gateway
+
+  const child = spawn('continue', filterArgs(process.argv), {
     stdio: 'inherit',
     env: {
       ...process.env,
-      // TODO: Continue-specific env vars for gateway
+      // TODO: Continue-specific env vars for gateway (if needed)
     },
   });
 
   child.on('error', (err) => {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      console.error('Continue CLI not found. Install it with:');
+      clack.log.error('Continue CLI not found. Install it with:');
       console.error('  npm install -g @continuedev/cli');
     } else {
-      console.error('Failed to launch Continue:', err.message);
+      clack.log.error(`Failed to launch Continue: ${err.message}`);
     }
     process.exit(1);
   });
