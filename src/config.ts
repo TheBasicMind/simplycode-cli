@@ -7,7 +7,7 @@
 import { mkdir, readFile, writeFile, unlink, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import type { StoredCredentials, Preferences } from './types.js';
+import type { StoredCredentials, Preferences, CliConfig } from './types.js';
 
 export function getConfigDir(): string {
   return process.env.SIMPLYCODE_CONFIG_DIR || join(homedir(), '.simplycode');
@@ -73,4 +73,14 @@ export async function writePreferences(prefs: Preferences): Promise<void> {
 
 export async function deletePreferences(): Promise<void> {
   await deleteFile('preferences.json');
+}
+
+// Config (gateway URL, connection settings — persists before login)
+
+export async function readConfig(): Promise<CliConfig | null> {
+  return readJsonFile<CliConfig>('config.json');
+}
+
+export async function writeConfig(config: CliConfig): Promise<void> {
+  await writeJsonFile('config.json', config);
 }

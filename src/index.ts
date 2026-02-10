@@ -11,7 +11,8 @@ import * as clack from '@clack/prompts';
 import chalk from 'chalk';
 import { login, getStatus, reset, getValidToken } from './auth.js';
 import { launchClaude, launchContinue } from './launch.js';
-import { readPreferences, writePreferences } from './config.js';
+import { readPreferences, writePreferences, writeConfig, readConfig } from './config.js';
+import { getGatewayUrl } from './gateway-client.js';
 import type { Preferences } from './types.js';
 
 const args = process.argv.slice(2);
@@ -26,6 +27,7 @@ ${chalk.bold('Usage:')}
   simplycode --status     Show auth status and usage
   simplycode --reset      Reset all credentials and preferences
   simplycode --continue   Force launch Continue (bypass preference)
+  simplycode --gateway <url>  Set gateway URL (saved to ~/.simplycode/config.json)
   simplycode --help       Show this help message
 
 ${chalk.bold('First run:')}
@@ -48,6 +50,7 @@ async function showStatus(): Promise<void> {
   clack.log.success(`Logged in as: ${status.userId}`);
   clack.log.step(`Scope: ${status.scope}`);
   clack.log.step(`Token expires in: ${Math.floor((status.expiresIn ?? 0) / 60)} minutes`);
+  clack.log.step(`Gateway: ${await getGatewayUrl()}`);
 
   const prefs = await readPreferences();
   if (prefs) {
@@ -100,7 +103,7 @@ async function getOrPromptClientPreference(forceClient?: 'claude' | 'continue'):
     message: 'Which coding CLI would you like to use?',
     options: [
       { value: 'claude', label: 'Claude Code', hint: 'Recommended' },
-      { value: 'continue', label: 'Continue' },
+      { value: 'continue', label: 'Continue CLI' },
     ],
   });
 
@@ -128,6 +131,21 @@ async function main(): Promise<void> {
   clack.intro(chalk.bold(chalk.cyan('SimplyCode')));
 
   try {
+    // Handle --gateway <url>
+    const gatewayIdx = args.indexOf('--gateway');
+    if (gatewayIdx !== -1) {
+      const url = args[gatewayIdx + 1];
+      if (!url || url.startsWith('--')) {
+        clack.log.error('Usage: simplycode --gateway <url>');
+        clack.outro(chalk.red('Failed'));
+        process.exit(1);
+      }
+      await writeConfig({ gatewayUrl: url });
+      clack.log.success(`Gateway URL saved: ${url}`);
+      clack.outro('Done');
+      return;
+    }
+
     // Handle --login
     if (args.includes('--login')) {
       await login();

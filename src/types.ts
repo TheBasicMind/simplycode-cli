@@ -15,6 +15,10 @@ export interface Preferences {
   defaultClient: 'claude' | 'continue';
 }
 
+export interface CliConfig {
+  gatewayUrl: string;
+}
+
 export interface DeviceCodeResponse {
   device_code: string;
   user_code: string;
