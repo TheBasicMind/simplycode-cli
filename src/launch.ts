@@ -7,6 +7,9 @@
  */
 
 import { spawn } from 'node:child_process';
+import { writeFile, unlink, chmod } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import * as clack from '@clack/prompts';
 import { getValidToken } from './auth.js';
 import { getGatewayUrl } from './gateway-client.js';
@@ -14,7 +17,26 @@ import { getGatewayUrl } from './gateway-client.js';
 const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue'];
 
 function filterArgs(args: string[]): string[] {
-  return args.slice(2).filter((arg) => !CLI_FLAGS.includes(arg));
+  const raw = args.slice(2);
+  const filtered: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (CLI_FLAGS.includes(raw[i])) continue;
+    // --gateway takes a value argument, skip both
+    if (raw[i] === '--gateway') { i++; continue; }
+    filtered.push(raw[i]);
+  }
+  return filtered;
+}
+
+/**
+ * Create a temporary API key helper script that echoes the SimplyCode token.
+ * Claude Code calls this script instead of reading from macOS Keychain.
+ */
+async function createApiKeyHelper(accessToken: string): Promise<string> {
+  const helperPath = join(tmpdir(), `simplycode-key-helper-${process.pid}.sh`);
+  await writeFile(helperPath, `#!/bin/sh\necho "${accessToken}"\n`);
+  await chmod(helperPath, 0o700);
+  return helperPath;
 }
 
 /**
@@ -27,21 +49,30 @@ export async function launchClaude(): Promise<void> {
   clack.log.step(`Gateway: ${gatewayUrl}`);
   clack.note(
     `Claude Code is now launching and you will be interacting\n` +
-    `with it directly. If Claude Code asks about a "custom API\n` +
-    `key", select Yes to route through SimplyCode.`,
+    `with it directly.`,
     'Handing over to Claude Code',
   );
 
-  const child = spawn('claude', filterArgs(process.argv), {
+  // Create a temporary helper script so Claude Code uses our token
+  // instead of its own Keychain credentials (Claude Max/Pro).
+  const helperPath = await createApiKeyHelper(accessToken);
+
+  const settings = JSON.stringify({ apiKeyHelper: helperPath });
+  const userArgs = filterArgs(process.argv);
+
+  const child = spawn('claude', ['--settings', settings, ...userArgs], {
     stdio: 'inherit',
     env: {
       ...process.env,
       ANTHROPIC_BASE_URL: gatewayUrl,
-      ANTHROPIC_API_KEY: accessToken,
     },
   });
 
+  // Clean up helper script on exit
+  const cleanup = () => { unlink(helperPath).catch(() => {}); };
+
   child.on('error', (err) => {
+    cleanup();
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       clack.log.error('Claude Code CLI not found. Install it with:');
       console.error('  npm install -g @anthropic-ai/claude-code');
@@ -52,6 +83,7 @@ export async function launchClaude(): Promise<void> {
   });
 
   child.on('exit', (code) => {
+    cleanup();
     process.exit(code ?? 0);
   });
 }
