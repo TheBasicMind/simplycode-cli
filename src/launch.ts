@@ -29,12 +29,13 @@ function filterArgs(args: string[]): string[] {
 }
 
 /**
- * Create a temporary API key helper script that echoes the SimplyCode token.
- * Claude Code calls this script instead of reading from macOS Keychain.
+ * Create an API key helper script that delegates to `simplycode --print-token`.
+ * Claude Code calls this script to get a fresh token — on startup and on 401
+ * retries. The --print-token command handles refresh automatically.
  */
-async function createApiKeyHelper(accessToken: string): Promise<string> {
+async function createApiKeyHelper(): Promise<string> {
   const helperPath = join(tmpdir(), `simplycode-key-helper-${process.pid}.sh`);
-  await writeFile(helperPath, `#!/bin/sh\necho "${accessToken}"\n`);
+  await writeFile(helperPath, `#!/bin/sh\nsimplycode --print-token\n`);
   await chmod(helperPath, 0o700);
   return helperPath;
 }
@@ -53,9 +54,10 @@ export async function launchClaude(): Promise<void> {
     'Handing over to Claude Code',
   );
 
-  // Create a temporary helper script so Claude Code uses our token
+  // Create a helper script so Claude Code uses our token
   // instead of its own Keychain credentials (Claude Max/Pro).
-  const helperPath = await createApiKeyHelper(accessToken);
+  // The script calls `simplycode --print-token` which handles refresh.
+  const helperPath = await createApiKeyHelper();
 
   const settings = JSON.stringify({ apiKeyHelper: helperPath });
   const userArgs = filterArgs(process.argv);

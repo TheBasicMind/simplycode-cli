@@ -28,6 +28,7 @@ ${chalk.bold('Usage:')}
   simplycode --reset      Reset all credentials and preferences
   simplycode --continue   Force launch Continue (bypass preference)
   simplycode --gateway <url>  Set gateway URL (saved to ~/.simplycode/config.json)
+  simplycode --print-token    Print a valid access token (used internally by apiKeyHelper)
   simplycode --help       Show this help message
 
 ${chalk.bold('First run:')}
@@ -125,6 +126,13 @@ async function main(): Promise<void> {
   // Handle --help
   if (args.includes('--help') || args.includes('-h')) {
     await showHelp();
+    return;
+  }
+
+  // Handle --print-token (used by apiKeyHelper — must output only the token)
+  if (args.includes('--print-token')) {
+    const token = await getValidToken();
+    process.stdout.write(token);
     return;
   }
 
