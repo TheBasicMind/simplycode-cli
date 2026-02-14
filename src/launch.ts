@@ -14,7 +14,7 @@ import * as clack from '@clack/prompts';
 import { getValidToken } from './auth.js';
 import { getGatewayUrl } from './gateway-client.js';
 
-const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue'];
+const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--compact'];
 
 function filterArgs(args: string[]): string[] {
   const raw = args.slice(2);
