@@ -10,12 +10,15 @@
 import * as clack from '@clack/prompts';
 import chalk from 'chalk';
 import { login, getStatus, reset, getValidToken } from './auth.js';
-import { launchClaude, launchContinue } from './launch.js';
+import { launchClaude } from './launch.js';
 import {
   readPreferences, writePreferences, writeConfig, readConfig,
   hasContextGuardInstructions, appendContextGuardInstructions,
 } from './config.js';
 import { getGatewayUrl } from './gateway-client.js';
+import { showContinueLaunchMenu, launchContinueCli } from './continue-launch.js';
+import { showClaudeQwenLaunchMenu, launchClaudeQwen } from './claude-qwen-launch.js';
+import { recoverSwizzleState } from './swizzle.js';
 import type { Preferences } from './types.js';
 
 const args = process.argv.slice(2);
@@ -30,10 +33,16 @@ ${chalk.bold('Usage:')}
   simplycode --status     Show auth status and usage
   simplycode --reset      Reset all credentials and preferences
   simplycode --continue   Force launch Continue (bypass preference)
-  simplycode --gateway <url>  Set gateway URL (saved to ~/.simplycode/config.json)
-  simplycode --print-token    Print a valid access token (used internally by apiKeyHelper)
-  simplycode --compact        Show context limit warning (used by agent via Bash)
+  simplycode --gateway <url>      Set gateway URL (saved to ~/.simplycode/config.json)
+  simplycode --import-limit <N>   Max conversations to import/export (default: 5)
+  simplycode --print-token        Print a valid access token (used internally by apiKeyHelper)
+  simplycode --compact            Show context limit warning (used by agent via Bash)
   simplycode --help       Show this help message
+
+${chalk.bold('Session portability:')}
+  When launching, you can import conversations from the other CLI tool.
+  On exit, you'll be offered to export new conversations back.
+  Session content is truncated to fit Qwen 2.5-Coder's 128K context window.
 
 ${chalk.bold('First run:')}
   On first run, you'll be prompted to choose between Claude Code (recommended)
@@ -209,6 +218,13 @@ async function main(): Promise<void> {
       return;
     }
 
+    // Recover from any previous swizzle crash before proceeding
+    await recoverSwizzleState();
+
+    // Parse --import-limit
+    const importLimitIdx = args.indexOf('--import-limit');
+    const importLimit = importLimitIdx !== -1 ? parseInt(args[importLimitIdx + 1], 10) || 5 : 5;
+
     // Default: ensure auth, get/prompt CLI preference, and launch
     await ensureAuthenticated();
     await offerContextGuardSetup();
@@ -217,9 +233,19 @@ async function main(): Promise<void> {
     const client = await getOrPromptClientPreference(forceClient);
 
     if (client === 'continue') {
-      await launchContinue();
+      // Continue CLI flow with session import menu
+      const menuResult = await showContinueLaunchMenu(process.cwd(), importLimit);
+      await launchContinueCli({
+        briefPath: menuResult.briefPath,
+        importLimit,
+      });
     } else {
-      await launchClaude();
+      // Claude Code backed by Qwen 2.5-Coder with folder swizzle
+      const menuResult = await showClaudeQwenLaunchMenu(process.cwd(), importLimit);
+      await launchClaudeQwen(process.cwd(), {
+        ...menuResult,
+        importLimit,
+      });
     }
   } catch (error) {
     clack.log.error(error instanceof Error ? error.message : String(error));
