@@ -14,15 +14,15 @@ import * as clack from '@clack/prompts';
 import { getValidToken } from './auth.js';
 import { getGatewayUrl } from './gateway-client.js';
 
-const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue'];
+const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--compact', '--import-limit'];
 
 function filterArgs(args: string[]): string[] {
   const raw = args.slice(2);
   const filtered: string[] = [];
   for (let i = 0; i < raw.length; i++) {
     if (CLI_FLAGS.includes(raw[i])) continue;
-    // --gateway takes a value argument, skip both
-    if (raw[i] === '--gateway') { i++; continue; }
+    // Flags that take a value argument — skip both flag and value
+    if (raw[i] === '--gateway' || raw[i] === '--import-limit') { i++; continue; }
     filtered.push(raw[i]);
   }
   return filtered;
@@ -102,17 +102,16 @@ export async function launchContinue(): Promise<void> {
 
   // TODO: generate/update Continue config.yaml pointing at gateway
 
-  const child = spawn('continue', filterArgs(process.argv), {
+  const child = spawn('cn', filterArgs(process.argv), {
     stdio: 'inherit',
     env: {
       ...process.env,
-      // TODO: Continue-specific env vars for gateway (if needed)
     },
   });
 
   child.on('error', (err) => {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      clack.log.error('Continue CLI not found. Install it with:');
+      clack.log.error('Continue CLI (cn) not found. Install it with:');
       console.error('  npm install -g @continuedev/cli');
     } else {
       clack.log.error(`Failed to launch Continue: ${err.message}`);

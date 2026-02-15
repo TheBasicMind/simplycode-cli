@@ -77,7 +77,7 @@ describe('launch module', () => {
       await launchContinue();
 
       expect(getValidToken).toHaveBeenCalled();
-      expect(mockSpawn).toHaveBeenCalledWith('continue', [], expect.any(Object));
+      expect(mockSpawn).toHaveBeenCalledWith('cn', [], expect.any(Object));
     });
 
     it('should filter out --continue flag from args', async () => {
@@ -87,7 +87,7 @@ describe('launch module', () => {
       await launchContinue();
 
       expect(mockSpawn).toHaveBeenCalledWith(
-        'continue',
+        'cn',
         ['chat'], // --continue should be filtered out
         expect.any(Object),
       );
