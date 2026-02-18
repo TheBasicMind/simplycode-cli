@@ -91,12 +91,25 @@ async function handleReset(): Promise<void> {
   clack.outro('Run simplycode --login to re-authenticate');
 }
 
+function isGatewayError(error: unknown): boolean {
+  if (error instanceof TypeError && error.message === 'fetch failed') return true;
+  const cause = (error as { cause?: { code?: string } })?.cause;
+  if (cause?.code && ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND'].includes(cause.code)) {
+    return true;
+  }
+  return false;
+}
+
 async function ensureAuthenticated(): Promise<void> {
   try {
     await getValidToken();
   } catch (error) {
+    if (isGatewayError(error)) {
+      const url = await getGatewayUrl();
+      throw new Error(`Cannot reach gateway at ${url}. Is the gateway server running?`);
+    }
     // Not logged in, run login flow
-    clack.log.warn('Not logged in');
+    clack.log.warn('Not logged in — starting login...');
     await login();
     clack.log.success('Login successful!');
   }
