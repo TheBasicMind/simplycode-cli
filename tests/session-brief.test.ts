@@ -7,15 +7,13 @@ import {
   parseClaudeSession,
   parseContinueSession,
   generateBrief,
-  truncateMessages,
-  truncateJsonlFile,
   createContinueSessionFile,
   listClaudeSessions,
   listContinueSessions,
   trackImportedSession,
   getImportedSessions,
 } from '../src/session-brief.js';
-import type { ParsedMessage, SessionSummary } from '../src/session-brief.js';
+import type { ParsedMessage } from '../src/session-brief.js';
 
 // --- Test fixtures ---
 
@@ -291,25 +289,6 @@ describe('session-brief module', () => {
       expect(brief).toContain('Hi there!');
     });
 
-    it('should include truncation notice when truncated', () => {
-      const messages: ParsedMessage[] = [
-        { role: 'user', content: 'Remaining message' },
-      ];
-
-      const brief = generateBrief(messages, {
-        sessionId: 'test-123',
-        sourcePath: '/path/to/session.jsonl',
-        sourceType: 'claude',
-        truncated: { removedCount: 10, totalCount: 12 },
-      });
-
-      expect(brief).toContain('Truncation Notice');
-      expect(brief).toContain('10');
-      expect(brief).toContain('12');
-      expect(brief).toContain('/path/to/session.jsonl');
-      expect(brief).toContain('128K');
-    });
-
     it('should use Continue header for Continue source', () => {
       const messages: ParsedMessage[] = [
         { role: 'user', content: 'Hi' },
@@ -337,145 +316,6 @@ describe('session-brief module', () => {
       });
 
       expect(brief).toContain('**Tools used:** Read, Grep');
-    });
-  });
-
-  // --- Message truncation ---
-
-  describe('truncateMessages', () => {
-    it('should not truncate when within budget', () => {
-      const messages: ParsedMessage[] = [
-        { role: 'user', content: 'Short message' },
-        { role: 'assistant', content: 'Short reply' },
-      ];
-
-      const result = truncateMessages(messages, 100000);
-      expect(result.messages).toHaveLength(2);
-      expect(result.truncatedCount).toBe(0);
-    });
-
-    it('should remove oldest messages first', () => {
-      const messages: ParsedMessage[] = [
-        { role: 'user', content: 'A'.repeat(500) },
-        { role: 'assistant', content: 'B'.repeat(500) },
-        { role: 'user', content: 'C'.repeat(500) },
-        { role: 'assistant', content: 'D'.repeat(500) },
-      ];
-
-      const result = truncateMessages(messages, 1200);
-      expect(result.truncatedCount).toBeGreaterThan(0);
-      // Most recent messages should be preserved
-      expect(result.messages[result.messages.length - 1].content).toBe('D'.repeat(500));
-    });
-
-    it('should return totalCount matching original length', () => {
-      const messages: ParsedMessage[] = [
-        { role: 'user', content: 'A'.repeat(1000) },
-        { role: 'assistant', content: 'B'.repeat(1000) },
-        { role: 'user', content: 'C'.repeat(1000) },
-      ];
-
-      const result = truncateMessages(messages, 1500);
-      expect(result.totalCount).toBe(3);
-    });
-  });
-
-  // --- JSONL truncation (for swizzle) ---
-
-  describe('truncateJsonlFile', () => {
-    it('should truncate JSONL from the beginning', async () => {
-      const jsonl = makeClaudeJsonl([
-        { type: 'user', content: 'A'.repeat(500), uuid: 'u1', parentUuid: null },
-        { type: 'assistant', content: 'B'.repeat(500), uuid: 'a1', parentUuid: 'u1' },
-        { type: 'user', content: 'C'.repeat(500), uuid: 'u2', parentUuid: 'a1' },
-        { type: 'assistant', content: 'D'.repeat(500), uuid: 'a2', parentUuid: 'u2' },
-      ]);
-      const inputPath = join(tempDir, 'input.jsonl');
-      const outputPath = join(tempDir, 'output.jsonl');
-      await writeFile(inputPath, jsonl, 'utf-8');
-
-      const result = await truncateJsonlFile(inputPath, outputPath, 1500);
-      expect(result.truncated).toBe(true);
-      expect(result.removedCount).toBeGreaterThan(0);
-
-      const output = await readFile(outputPath, 'utf-8');
-      const lines = output.trim().split('\n').filter(Boolean);
-      // Most recent messages should remain
-      const lastLine = JSON.parse(lines[lines.length - 1]);
-      expect(lastLine.message?.content?.[0]?.text || lastLine.message?.content).toContain('D'.repeat(100));
-    });
-
-    it('should set parentUuid to null on first remaining message', async () => {
-      const jsonl = makeClaudeJsonl([
-        { type: 'user', content: 'A'.repeat(500), uuid: 'u1', parentUuid: null },
-        { type: 'assistant', content: 'B'.repeat(500), uuid: 'a1', parentUuid: 'u1' },
-        { type: 'user', content: 'C'.repeat(100), uuid: 'u2', parentUuid: 'a1' },
-        { type: 'assistant', content: 'D'.repeat(100), uuid: 'a2', parentUuid: 'u2' },
-      ]);
-      const inputPath = join(tempDir, 'input.jsonl');
-      const outputPath = join(tempDir, 'output.jsonl');
-      await writeFile(inputPath, jsonl, 'utf-8');
-
-      await truncateJsonlFile(inputPath, outputPath, 800);
-
-      const output = await readFile(outputPath, 'utf-8');
-      const lines = output.trim().split('\n').filter(Boolean);
-      const firstMsg = JSON.parse(lines[0]);
-      expect(firstMsg.parentUuid).toBeNull();
-    });
-
-    it('should not truncate when within budget', async () => {
-      const jsonl = makeClaudeJsonl([
-        { type: 'user', content: 'Short', uuid: 'u1', parentUuid: null },
-        { type: 'assistant', content: 'Reply', uuid: 'a1', parentUuid: 'u1' },
-      ]);
-      const inputPath = join(tempDir, 'input.jsonl');
-      const outputPath = join(tempDir, 'output.jsonl');
-      await writeFile(inputPath, jsonl, 'utf-8');
-
-      const result = await truncateJsonlFile(inputPath, outputPath, 100000);
-      expect(result.truncated).toBe(false);
-      expect(result.removedCount).toBe(0);
-    });
-
-    it('should preserve non-conversation entries (snapshots, system)', async () => {
-      const jsonl = makeClaudeJsonl([
-        { type: 'system', content: 'init', uuid: 's1', parentUuid: null },
-        { type: 'file-history-snapshot' },
-        { type: 'user', content: 'A'.repeat(500), uuid: 'u1', parentUuid: 's1' },
-        { type: 'assistant', content: 'B'.repeat(500), uuid: 'a1', parentUuid: 'u1' },
-        { type: 'user', content: 'Short msg', uuid: 'u2', parentUuid: 'a1' },
-        { type: 'assistant', content: 'Short reply', uuid: 'a2', parentUuid: 'u2' },
-      ]);
-      const inputPath = join(tempDir, 'input.jsonl');
-      const outputPath = join(tempDir, 'output.jsonl');
-      await writeFile(inputPath, jsonl, 'utf-8');
-
-      // Budget that forces truncation of the long messages
-      await truncateJsonlFile(inputPath, outputPath, 500);
-
-      const output = await readFile(outputPath, 'utf-8');
-      // System and snapshot entries should still be present
-      expect(output).toContain('"type":"system"');
-      expect(output).toContain('"type":"file-history-snapshot"');
-    });
-
-    it('should produce valid JSONL output', async () => {
-      const jsonl = makeClaudeJsonl([
-        { type: 'user', content: 'Hello', uuid: 'u1', parentUuid: null },
-        { type: 'assistant', content: 'World', uuid: 'a1', parentUuid: 'u1' },
-      ]);
-      const inputPath = join(tempDir, 'input.jsonl');
-      const outputPath = join(tempDir, 'output.jsonl');
-      await writeFile(inputPath, jsonl, 'utf-8');
-
-      await truncateJsonlFile(inputPath, outputPath, 100000);
-
-      const output = await readFile(outputPath, 'utf-8');
-      const lines = output.trim().split('\n');
-      for (const line of lines) {
-        expect(() => JSON.parse(line)).not.toThrow();
-      }
     });
   });
 

@@ -19,7 +19,6 @@ import {
   parseClaudeSession,
   parseContinueSession,
   generateBrief,
-  truncateMessages,
   createContinueSessionFile,
   trackImportedSession,
   getImportedSessions,
@@ -60,18 +59,15 @@ function truncateText(text: string, maxLen: number): string {
 
 async function importClaudeSession(
   session: SessionSummary,
-  maxChars = 100000,
 ): Promise<string> {
   const parsed = await parseClaudeSession(session.filePath);
-  const { messages, truncatedCount, totalCount } = truncateMessages(parsed.messages, maxChars);
 
-  const brief = generateBrief(messages, {
+  const brief = generateBrief(parsed.messages, {
     sessionId: parsed.sessionId,
     sourcePath: session.filePath,
     sourceType: 'claude',
     cwd: parsed.cwd,
     branch: parsed.branch,
-    truncated: truncatedCount > 0 ? { removedCount: truncatedCount, totalCount } : undefined,
   });
 
   // Write brief to a temp file for --rule injection
@@ -255,7 +251,7 @@ export async function showContinueExitMenu(
 
 // --- Launch Continue CLI ---
 
-const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--compact', '--import-limit'];
+const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--import-limit'];
 
 function filterArgs(args: string[]): string[] {
   const raw = args.slice(2);

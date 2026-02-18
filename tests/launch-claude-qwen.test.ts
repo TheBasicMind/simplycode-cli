@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, mkdir, writeFile, readdir, lstat, readlink } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,7 +14,6 @@ import {
   showClaudeQwenLaunchMenu,
 } from '../src/claude-qwen-launch.js';
 import { listClaudeSessions } from '../src/session-brief.js';
-import { readSwizzleState } from '../src/swizzle.js';
 
 // Helper to create a mock Claude JSONL session
 function makeSessionJsonl(sessionId: string, content: string): string {
@@ -65,7 +64,7 @@ describe('claude-qwen-launch module', () => {
   describe('showClaudeQwenLaunchMenu', () => {
     it('should return "fresh" when no sessions exist', async () => {
       const result = await showClaudeQwenLaunchMenu('/nonexistent/project');
-      expect(result).toEqual({ action: 'fresh', sessionIds: [] });
+      expect(result).toEqual({ action: 'fresh' });
     });
 
     it('should list sessions from the project directory', async () => {
@@ -75,20 +74,6 @@ describe('claude-qwen-launch module', () => {
 
       const sessions = await listClaudeSessions('/test/project');
       expect(sessions).toHaveLength(2);
-    });
-
-    it('should list sessions from .anthropic when already swizzled', async () => {
-      // Create .anthropic directory (simulating already-swizzled state)
-      const anthropicDir = `${projectDir}.anthropic`;
-      await mkdir(anthropicDir, { recursive: true });
-      await writeFile(join(anthropicDir, 'sess-1.jsonl'), makeSessionJsonl('sess-1', 'From anthropic'), 'utf-8');
-
-      // Don't create the main projectDir — it would be a symlink in real usage
-      // Just test that listClaudeSessions can work with encoded paths
-      const sessions = await listClaudeSessions('/test/project');
-      // Should find nothing in main dir (which doesn't exist), but that's fine
-      // The swizzle module handles redirecting to .anthropic
-      expect(sessions).toEqual([]);
     });
   });
 });

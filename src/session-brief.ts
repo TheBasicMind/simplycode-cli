@@ -1,9 +1,8 @@
 /**
  * Session Brief Module
  *
- * Core engine for bidirectional session portability between Claude Code and Continue.
- * Converts sessions via structured markdown "Session Briefs" and provides JSONL
- * truncation for the folder swizzle path.
+ * Core engine for session listing and bidirectional session portability
+ * between Claude Code and Continue.
  */
 
 import { readFile, writeFile, readdir, stat, mkdir } from 'node:fs/promises';
@@ -37,12 +36,6 @@ export interface SessionSummary {
   filePath: string;
 }
 
-export interface TruncationResult {
-  messages: ParsedMessage[];
-  truncatedCount: number;
-  totalCount: number;
-}
-
 export interface ImportedSessionEntry {
   sourceId: string;
   targetId: string;
@@ -54,8 +47,6 @@ interface BriefOptions {
   sessionId: string;
   sourcePath: string;
   sourceType: 'claude' | 'continue';
-  maxChars?: number;
-  truncated?: { removedCount: number; totalCount: number };
   cwd?: string;
   branch?: string;
 }
@@ -239,21 +230,11 @@ export function generateBrief(messages: ParsedMessage[], opts: BriefOptions): st
   lines.push(`- **Imported:** ${new Date().toISOString()}`);
   lines.push('');
 
-  // Truncation notice
-  if (opts.truncated) {
-    lines.push('## Truncation Notice');
-    lines.push(`This session was truncated to fit within context limits. The first ${opts.truncated.removedCount} turns`);
-    lines.push(`(of ${opts.truncated.totalCount} total) have been omitted. The original conversation is available at:`);
-    lines.push(`\`${opts.sourcePath}\``);
-    lines.push("**Note:** The full conversation exceeds Qwen 2.5-Coder's 128K context window.");
-    lines.push('');
-  }
-
   // Conversation turns
   lines.push('## Conversation');
   lines.push('');
 
-  let turnNum = opts.truncated ? opts.truncated.removedCount + 1 : 1;
+  let turnNum = 1;
   let i = 0;
   while (i < messages.length) {
     const msg = messages[i];
@@ -278,114 +259,6 @@ export function generateBrief(messages: ParsedMessage[], opts: BriefOptions): st
   }
 
   return lines.join('\n');
-}
-
-// --- Truncation ---
-
-/**
- * Truncate messages from the beginning to fit within a character budget.
- * Returns the remaining messages and count of removed messages.
- */
-export function truncateMessages(
-  messages: ParsedMessage[],
-  maxChars: number,
-): TruncationResult {
-  const totalCount = messages.length;
-
-  // Calculate total size
-  let totalSize = 0;
-  for (const msg of messages) {
-    totalSize += msg.content.length;
-  }
-
-  if (totalSize <= maxChars) {
-    return { messages: [...messages], truncatedCount: 0, totalCount };
-  }
-
-  // Remove from the beginning until within budget
-  const result = [...messages];
-  let currentSize = totalSize;
-  let removedCount = 0;
-
-  while (result.length > 0 && currentSize > maxChars) {
-    currentSize -= result[0].content.length;
-    result.shift();
-    removedCount++;
-  }
-
-  return { messages: result, truncatedCount: removedCount, totalCount };
-}
-
-/**
- * Truncate a Claude JSONL file, keeping the most recent messages.
- * Sets parentUuid to null on the first remaining conversation message.
- * Preserves system and file-history-snapshot entries.
- */
-export async function truncateJsonlFile(
-  inputPath: string,
-  outputPath: string,
-  maxChars: number,
-): Promise<{ truncated: boolean; removedCount: number }> {
-  const content = await readFile(inputPath, 'utf-8');
-  const lines = content.split('\n').filter((l) => l.trim());
-
-  // Separate conversation messages from non-conversation entries
-  const nonConversation: string[] = [];
-  const conversation: Array<{ line: string; size: number }> = [];
-
-  for (const line of lines) {
-    let entry: ClaudeJsonlEntry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-
-    if (entry.type === 'user' || entry.type === 'assistant') {
-      const msgContent = entry.message?.content;
-      let size: number;
-      if (typeof msgContent === 'string') {
-        size = msgContent.length;
-      } else if (Array.isArray(msgContent)) {
-        size = msgContent.reduce((acc, b) => acc + (b.text?.length || 0), 0);
-      } else {
-        size = line.length;
-      }
-      conversation.push({ line, size });
-    } else {
-      nonConversation.push(line);
-    }
-  }
-
-  // Check if truncation needed
-  const totalSize = conversation.reduce((acc, c) => acc + c.size, 0);
-  if (totalSize <= maxChars) {
-    // No truncation needed — write all lines as-is
-    await writeFile(outputPath, lines.join('\n') + '\n', 'utf-8');
-    return { truncated: false, removedCount: 0 };
-  }
-
-  // Remove from the beginning of conversation messages
-  let currentSize = totalSize;
-  let removedCount = 0;
-  while (conversation.length > 0 && currentSize > maxChars) {
-    currentSize -= conversation[0].size;
-    conversation.shift();
-    removedCount++;
-  }
-
-  // Fix parentUuid on first remaining conversation message
-  if (conversation.length > 0) {
-    const firstEntry = JSON.parse(conversation[0].line);
-    firstEntry.parentUuid = null;
-    conversation[0] = { line: JSON.stringify(firstEntry), size: conversation[0].size };
-  }
-
-  // Reassemble: non-conversation entries first, then remaining conversation
-  const outputLines = [...nonConversation, ...conversation.map((c) => c.line)];
-  await writeFile(outputPath, outputLines.join('\n') + '\n', 'utf-8');
-
-  return { truncated: true, removedCount };
 }
 
 // --- Continue session file creation ---

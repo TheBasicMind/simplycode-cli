@@ -4,6 +4,9 @@ import type { StoredCredentials, DeviceCodeResponse, TokenResponse } from '../sr
 // Mock the dependencies
 vi.mock('../src/config.js');
 vi.mock('../src/gateway-client.js');
+vi.mock('node:child_process', () => ({
+  exec: vi.fn(),
+}));
 
 import { readCredentials, writeCredentials, deleteCredentials, deletePreferences } from '../src/config.js';
 import { requestDeviceCode, pollDeviceToken, refreshToken, validateToken } from '../src/gateway-client.js';

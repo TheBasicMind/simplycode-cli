@@ -2,7 +2,7 @@
  * Claude-on-Qwen Launch Module
  *
  * Handles the launch flow when running Claude Code backed by Qwen 2.5-Coder
- * via the SimplyCode gateway. Manages folder swizzle for session safety.
+ * via the SimplyCode gateway. Conversation truncation is handled gateway-side.
  */
 
 import { writeFile, unlink, chmod } from 'node:fs/promises';
@@ -16,23 +16,15 @@ import {
   listClaudeSessions,
 } from './session-brief.js';
 import type { SessionSummary } from './session-brief.js';
-import {
-  activateQwenSwizzle,
-  deactivateQwenSwizzle,
-  recoverSwizzleState,
-  isClaudeRunning,
-} from './swizzle.js';
 
 // --- Constants ---
 
 const DEFAULT_IMPORT_LIMIT = 5;
-const DEFAULT_TRUNCATION_BUDGET = 100000; // ~100K chars as proxy for tokens
 
 // --- Types ---
 
 export interface QwenLaunchMenuResult {
   action: 'continue-last' | 'choose' | 'fresh';
-  sessionIds: string[];
   resumeSessionId?: string;
 }
 
@@ -66,11 +58,10 @@ export async function showClaudeQwenLaunchMenu(
   const sessions = await listClaudeSessions(projectPath);
 
   if (sessions.length === 0) {
-    return { action: 'fresh', sessionIds: [] };
+    return { action: 'fresh' };
   }
 
   const mostRecent = sessions[0];
-  const defaultSessionIds = sessions.slice(0, importLimit).map((s) => s.sessionId);
 
   const choice = await clack.select({
     message: 'Choose how to start your Claude session:',
@@ -99,17 +90,15 @@ export async function showClaudeQwenLaunchMenu(
   if (choice === 'continue-last') {
     return {
       action: 'continue-last',
-      sessionIds: defaultSessionIds,
       resumeSessionId: mostRecent.sessionId,
     };
   }
 
   if (choice === 'choose') {
-    return await showSessionPicker(sessions, importLimit, defaultSessionIds);
+    return await showSessionPicker(sessions, importLimit);
   }
 
-  // Fresh — still import sessions for /resume availability
-  return { action: 'fresh', sessionIds: defaultSessionIds };
+  return { action: 'fresh' };
 }
 
 /**
@@ -118,7 +107,6 @@ export async function showClaudeQwenLaunchMenu(
 async function showSessionPicker(
   sessions: SessionSummary[],
   pageSize: number,
-  defaultSessionIds: string[],
 ): Promise<QwenLaunchMenuResult> {
   let offset = 0;
 
@@ -153,14 +141,11 @@ async function showSessionPicker(
     }
 
     if (choice === '__fresh__') {
-      return { action: 'fresh', sessionIds: defaultSessionIds };
+      return { action: 'fresh' };
     }
 
-    // User picked a specific session — include it plus defaults
-    const allIds = new Set([choice as string, ...defaultSessionIds]);
     return {
       action: 'choose',
-      sessionIds: Array.from(allIds),
       resumeSessionId: choice as string,
     };
   }
@@ -175,9 +160,9 @@ async function createApiKeyHelper(): Promise<string> {
   return helperPath;
 }
 
-// --- Launch Claude with Qwen swizzle ---
+// --- Launch Claude backed by Qwen ---
 
-const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--compact', '--import-limit'];
+const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--import-limit'];
 
 function filterArgs(args: string[]): string[] {
   const raw = args.slice(2);
@@ -191,35 +176,16 @@ function filterArgs(args: string[]): string[] {
 }
 
 /**
- * Launch Claude Code backed by Qwen 2.5-Coder with folder swizzle.
+ * Launch Claude Code backed by Qwen 2.5-Coder via the SimplyCode gateway.
+ * Conversation truncation is handled gateway-side, so no local file manipulation needed.
  */
 export async function launchClaudeQwen(
   projectPath: string,
   opts: QwenLaunchMenuResult & { importLimit?: number },
 ): Promise<void> {
   const gatewayUrl = await getGatewayUrl();
-  const accessToken = await getValidToken();
-
-  // Check for concurrent claude sessions
-  if (await isClaudeRunning()) {
-    clack.log.error('Another Claude Code session is running.');
-    clack.log.info('Close the other session before launching SimplyCode.');
-    process.exit(1);
-  }
-
-  // Recover from any previous crash
-  await recoverSwizzleState();
-
-  // Activate swizzle
-  clack.log.step('Preparing Qwen-safe session copies...');
-  await activateQwenSwizzle(projectPath, opts.sessionIds, DEFAULT_TRUNCATION_BUDGET);
 
   clack.log.step(`Gateway: ${gatewayUrl}`);
-  clack.note(
-    'Claude Code is now launching backed by Qwen 2.5-Coder.\n' +
-    'Your original conversations are safely preserved.',
-    'Handing over to Claude Code (SimplyCode)',
-  );
 
   const helperPath = await createApiKeyHelper();
   const settings = JSON.stringify({ apiKeyHelper: helperPath });
@@ -238,18 +204,8 @@ export async function launchClaudeQwen(
     },
   });
 
-  const cleanup = async () => {
-    unlink(helperPath).catch(() => {});
-    try {
-      await deactivateQwenSwizzle(projectPath);
-      clack.log.step('Session state restored.');
-    } catch (err) {
-      clack.log.warn('Failed to restore session state. Run `simplycode` again to recover.');
-    }
-  };
-
   child.on('error', async (err) => {
-    await cleanup();
+    unlink(helperPath).catch(() => {});
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       clack.log.error('Claude Code CLI not found. Install it with:');
       console.error('  npm install -g @anthropic-ai/claude-code');
@@ -260,7 +216,7 @@ export async function launchClaudeQwen(
   });
 
   child.on('exit', async (code) => {
-    await cleanup();
+    unlink(helperPath).catch(() => {});
     process.exit(code ?? 0);
   });
 }
