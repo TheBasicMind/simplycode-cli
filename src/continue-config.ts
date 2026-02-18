@@ -9,7 +9,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import yaml from 'yaml';
+const { parse: parseYaml, stringify: stringifyYaml } = yaml;
 
 export const SIMPLYCODE_MODEL_TITLE = 'SimplyCode (Qwen 2.5-Coder)';
 
