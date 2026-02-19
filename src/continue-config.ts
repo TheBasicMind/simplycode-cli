@@ -44,13 +44,14 @@ interface ContinueConfig {
 }
 
 function buildSimplyCodeModel(gatewayUrl: string, accessToken: string): ContinueModel {
-  // Ensure apiBase ends with /v1 (OpenAI-compatible endpoint)
+  // Use Anthropic provider — our gateway serves /v1/messages (Anthropic format)
+  // Anthropic SDK appends /messages to apiBase, so we need /v1
   const apiBase = gatewayUrl.replace(/\/+$/, '') + '/v1';
 
   return {
     name: SIMPLYCODE_MODEL_TITLE,
-    provider: 'openai',
-    model: 'qwen2.5-coder-7b',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-20250514',
     apiBase,
     apiKey: accessToken,
     roles: ['chat', 'edit'],
