@@ -8,6 +8,7 @@
 import { writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { spawn, execSync } from 'node:child_process';
 import * as clack from '@clack/prompts';
 import { getValidToken } from './auth.js';
@@ -333,7 +334,11 @@ export async function launchContinueCli(opts?: {
   );
 
   const userArgs = filterArgs(process.argv);
-  const cnArgs = [...userArgs];
+  const configPath = join(
+    process.env.CONTINUE_HOME_DIR || join(homedir(), '.continue'),
+    'config.yaml',
+  );
+  const cnArgs = ['--config', configPath, ...userArgs];
 
   // Inject session brief as a rule if provided
   if (opts?.briefPath) {
