@@ -25,6 +25,7 @@ const DEFAULT_IMPORT_LIMIT = 5;
 
 export interface QwenLaunchMenuResult {
   action: 'continue-last' | 'choose' | 'fresh';
+  resume?: boolean;
   resumeSessionId?: string;
 }
 
@@ -169,7 +170,14 @@ function filterArgs(args: string[]): string[] {
   const filtered: string[] = [];
   for (let i = 0; i < raw.length; i++) {
     if (CLI_FLAGS.includes(raw[i])) continue;
+    // Flags that take a value argument (skip flag + its value)
     if (raw[i] === '--gateway' || raw[i] === '--import-limit') { i++; continue; }
+    // --resume is handled explicitly via opts.resumeSessionId, don't pass through
+    if (raw[i] === '--resume') {
+      const nextArg = raw[i + 1];
+      if (nextArg && !nextArg.startsWith('--')) i++; // skip the ID value too
+      continue;
+    }
     filtered.push(raw[i]);
   }
   return filtered;
@@ -194,6 +202,8 @@ export async function launchClaudeQwen(
   const claudeArgs = ['--settings', settings, ...userArgs];
   if (opts.resumeSessionId) {
     claudeArgs.push('--resume', opts.resumeSessionId);
+  } else if (opts.resume) {
+    claudeArgs.push('--resume');
   }
 
   const child = spawn('claude', claudeArgs, {

@@ -22,18 +22,21 @@ const args = process.argv.slice(2);
 
 async function showHelp(): Promise<void> {
   console.log(`
-${chalk.bold('simplycode')} — Launch coding agents with SimplyCode gateway
+${chalk.bold('simplycode')} (${chalk.dim('scode')}) — Launch coding agents with SimplyCode gateway
 
 ${chalk.bold('Usage:')}
-  simplycode              Launch your preferred coding CLI
-  simplycode --login      Authenticate via device code flow
-  simplycode --status     Show auth status and usage
-  simplycode --reset      Reset all credentials and preferences
-  simplycode --continue   Force launch Continue (bypass preference)
+  simplycode                      Launch your preferred coding CLI
+  scode                           Short alias (all flags work the same)
+  simplycode --resume             Resume last conversation (or show picker)
+  simplycode --resume <id>        Resume a specific conversation by ID
+  simplycode --login              Authenticate via device code flow
+  simplycode --status             Show auth status and usage
+  simplycode --reset              Reset all credentials and preferences
+  simplycode --continue           Force launch Continue (bypass preference)
   simplycode --gateway <url>      Set gateway URL (saved to ~/.simplycode/config.json)
   simplycode --import-limit <N>   Max conversations to import/export (default: 5)
   simplycode --print-token        Print a valid access token (used internally by apiKeyHelper)
-  simplycode --help       Show this help message
+  simplycode --help               Show this help message
 
 ${chalk.bold('First run:')}
   On first run, you'll be prompted to choose between Claude Code (recommended)
@@ -194,6 +197,17 @@ async function main(): Promise<void> {
     const importLimitIdx = args.indexOf('--import-limit');
     const importLimit = importLimitIdx !== -1 ? parseInt(args[importLimitIdx + 1], 10) || 5 : 5;
 
+    // Parse --resume [optional-id]
+    const resumeIdx = args.indexOf('--resume');
+    const hasResume = resumeIdx !== -1;
+    let resumeId: string | undefined;
+    if (hasResume) {
+      const nextArg = args[resumeIdx + 1];
+      if (nextArg && !nextArg.startsWith('--')) {
+        resumeId = nextArg;
+      }
+    }
+
     // Default: ensure auth, get/prompt CLI preference, and launch
     await ensureAuthenticated();
 
@@ -201,19 +215,34 @@ async function main(): Promise<void> {
     const client = await getOrPromptClientPreference(forceClient);
 
     if (client === 'continue') {
-      // Continue CLI flow with session import menu
-      const menuResult = await showContinueLaunchMenu(process.cwd(), importLimit);
-      await launchContinueCli({
-        briefPath: menuResult.briefPath,
-        importLimit,
-      });
+      if (hasResume) {
+        // --resume with ID → cn --fork <id>; --resume without ID → cn --resume
+        await launchContinueCli({ resume: true, resumeId, importLimit });
+      } else {
+        // Normal flow: session import menu
+        const menuResult = await showContinueLaunchMenu(process.cwd(), importLimit);
+        await launchContinueCli({
+          briefPath: menuResult.briefPath,
+          importLimit,
+        });
+      }
     } else {
-      // Claude Code backed by Qwen 2.5-Coder via gateway
-      const menuResult = await showClaudeQwenLaunchMenu(process.cwd(), importLimit);
-      await launchClaudeQwen(process.cwd(), {
-        ...menuResult,
-        importLimit,
-      });
+      if (hasResume) {
+        // --resume → pass through directly to claude (skip session menu)
+        await launchClaudeQwen(process.cwd(), {
+          action: resumeId ? 'choose' : 'continue-last',
+          resume: true,
+          resumeSessionId: resumeId,
+          importLimit,
+        });
+      } else {
+        // Normal flow: session selection menu
+        const menuResult = await showClaudeQwenLaunchMenu(process.cwd(), importLimit);
+        await launchClaudeQwen(process.cwd(), {
+          ...menuResult,
+          importLimit,
+        });
+      }
     }
   } catch (error) {
     clack.log.error(error instanceof Error ? error.message : String(error));

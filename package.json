@@ -4,7 +4,8 @@
   "description": "SimplyCode CLI — launch coding agents with affordable LLM inference",
   "type": "module",
   "bin": {
-    "simplycode": "./dist/index.js"
+    "simplycode": "./dist/index.js",
+    "scode": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc",

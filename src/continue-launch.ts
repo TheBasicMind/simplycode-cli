@@ -298,8 +298,14 @@ function filterArgs(args: string[]): string[] {
   const filtered: string[] = [];
   for (let i = 0; i < raw.length; i++) {
     if (CLI_FLAGS.includes(raw[i])) continue;
-    // Flags that take a value argument
+    // Flags that take a value argument (skip flag + its value)
     if (raw[i] === '--gateway' || raw[i] === '--import-limit') { i++; continue; }
+    // --resume is handled explicitly by launchContinueCli, don't pass through
+    if (raw[i] === '--resume') {
+      const nextArg = raw[i + 1];
+      if (nextArg && !nextArg.startsWith('--')) i++; // skip the ID value too
+      continue;
+    }
     filtered.push(raw[i]);
   }
   return filtered;
@@ -310,6 +316,8 @@ function filterArgs(args: string[]): string[] {
  */
 export async function launchContinueCli(opts?: {
   briefPath?: string;
+  resume?: boolean;
+  resumeId?: string;
   importLimit?: number;
 }): Promise<void> {
   // Ensure Continue CLI is available before configuring
@@ -323,9 +331,10 @@ export async function launchContinueCli(opts?: {
 
   clack.log.step(`Gateway: ${gatewayUrl}`);
 
-  // Generate Continue config and sync MCP servers
-  await generateContinueConfig(gatewayUrl, accessToken);
-  await syncMcpServers(process.cwd());
+  // Generate Continue config with inline MCP servers, and sync to mcpServers/ dir
+  const projectPath = process.cwd();
+  await generateContinueConfig(gatewayUrl, accessToken, projectPath);
+  await syncMcpServers(projectPath);
 
   clack.note(
     'Continue CLI is now launching and you will be interacting\n' +
@@ -339,6 +348,17 @@ export async function launchContinueCli(opts?: {
     'config.yaml',
   );
   const cnArgs = ['--config', configPath, ...userArgs];
+
+  // Inject resume/fork flag
+  if (opts?.resume) {
+    if (opts.resumeId) {
+      // Specific session ID: use --fork to continue with a new session ID
+      cnArgs.push('--fork', opts.resumeId);
+    } else {
+      // No ID: resume last conversation
+      cnArgs.push('--resume');
+    }
+  }
 
   // Inject session brief as a rule if provided
   if (opts?.briefPath) {

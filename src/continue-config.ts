@@ -69,12 +69,21 @@ async function readExistingConfig(): Promise<ContinueConfig | null> {
 }
 
 /**
- * Generate or update ~/.continue/config.yaml with a SimplyCode provider model.
- * Merges with existing config — preserves user's other models.
+ * Generate or update ~/.continue/config.yaml with a SimplyCode provider model
+ * and synced MCP servers from Claude Code config.
+ *
+ * MCP servers are embedded inline in config.yaml (not in separate mcpServers/ files)
+ * to ensure they load when Continue is launched with --config.
+ *
+ * Claude Code MCP levels mapped to Continue:
+ * - User-level (~/.claude/.mcp.json) → inline mcpServers in config.yaml
+ * - Project-level (<project>/.mcp.json) → inline mcpServers (overrides user by name)
+ * Continue doesn't have separate user/project MCP scoping, so both are merged.
  */
 export async function generateContinueConfig(
   gatewayUrl: string,
   accessToken: string,
+  projectPath?: string,
 ): Promise<void> {
   const continueDir = getContinueHomeDir();
   await mkdir(continueDir, { recursive: true });
@@ -103,6 +112,17 @@ export async function generateContinueConfig(
       schema: 'v1',
       models: [scModel],
     };
+  }
+
+  // Sync MCP servers from Claude Code into config.yaml inline
+  const mcpServers = collectMcpServers(projectPath);
+  if (mcpServers.length > 0) {
+    // Merge with any existing non-SimplyCode MCP servers in config
+    const existingMcp = (config.mcpServers as ContinueMcpEntry[] | undefined) || [];
+    const syncedNames = new Set(mcpServers.map((s) => s.name));
+    // Keep existing entries not managed by our sync
+    const preserved = existingMcp.filter((s) => !syncedNames.has(s.name));
+    config.mcpServers = [...preserved, ...mcpServers];
   }
 
   const yaml = stringifyYaml(config, { lineWidth: 120 });
@@ -153,38 +173,56 @@ function translateMcpServer(name: string, server: ClaudeMcpServer): ContinueMcpE
 }
 
 /**
- * Sync MCP server configurations from Claude Code format to Continue YAML format.
- * Reads ~/.claude/.mcp.json (global) and optionally <project>/.mcp.json (project-level).
- * Writes to ~/.continue/mcpServers/simplycode-synced.yaml.
+ * Collect MCP servers from Claude Code config files.
+ * Reads user-level (~/.claude/.mcp.json) and project-level (<project>/.mcp.json).
+ * Project-level overrides user-level for same-name servers.
  */
-export async function syncMcpServers(projectPath?: string): Promise<void> {
+function collectMcpServers(projectPath?: string): ContinueMcpEntry[] {
   const claudeDir = getClaudeHomeDir();
-
-  // Collect servers from global and project-level configs
   const servers = new Map<string, ContinueMcpEntry>();
 
-  const globalConfig = await readClaudeMcpConfig(join(claudeDir, '.mcp.json'));
-  if (globalConfig?.mcpServers) {
-    for (const [name, server] of Object.entries(globalConfig.mcpServers)) {
-      servers.set(name, translateMcpServer(name, server));
-    }
-  }
-
-  if (projectPath) {
-    const projectConfig = await readClaudeMcpConfig(join(projectPath, '.mcp.json'));
-    if (projectConfig?.mcpServers) {
-      for (const [name, server] of Object.entries(projectConfig.mcpServers)) {
-        // Project-level overrides global for same name
+  // Read synchronously-safe: these are small JSON files
+  try {
+    const globalRaw = require('fs').readFileSync(join(claudeDir, '.mcp.json'), 'utf-8');
+    const globalConfig = JSON.parse(globalRaw) as ClaudeMcpConfig;
+    if (globalConfig?.mcpServers) {
+      for (const [name, server] of Object.entries(globalConfig.mcpServers)) {
         servers.set(name, translateMcpServer(name, server));
       }
     }
+  } catch {
+    // No user-level MCP config
   }
 
-  if (servers.size === 0) {
-    return; // Nothing to sync
+  if (projectPath) {
+    try {
+      const projectRaw = require('fs').readFileSync(join(projectPath, '.mcp.json'), 'utf-8');
+      const projectConfig = JSON.parse(projectRaw) as ClaudeMcpConfig;
+      if (projectConfig?.mcpServers) {
+        for (const [name, server] of Object.entries(projectConfig.mcpServers)) {
+          servers.set(name, translateMcpServer(name, server));
+        }
+      }
+    } catch {
+      // No project-level MCP config
+    }
   }
 
-  // Write Continue-format YAML
+  return Array.from(servers.values());
+}
+
+/**
+ * Sync MCP server configurations from Claude Code format to Continue YAML format.
+ * Writes to ~/.continue/mcpServers/simplycode-synced.yaml for standalone use.
+ * Note: generateContinueConfig also embeds servers inline in config.yaml.
+ */
+export async function syncMcpServers(projectPath?: string): Promise<void> {
+  const servers = collectMcpServers(projectPath);
+
+  if (servers.length === 0) {
+    return;
+  }
+
   const continueDir = getContinueHomeDir();
   const mcpDir = join(continueDir, 'mcpServers');
   await mkdir(mcpDir, { recursive: true });
@@ -193,9 +231,9 @@ export async function syncMcpServers(projectPath?: string): Promise<void> {
     name: 'SimplyCode MCP Servers',
     version: '0.0.1',
     schema: 'v1',
-    mcpServers: Array.from(servers.values()),
+    mcpServers: servers,
   };
 
-  const yaml = stringifyYaml(mcpConfig, { lineWidth: 120 });
-  await writeFile(join(mcpDir, 'simplycode-synced.yaml'), yaml, 'utf-8');
+  const yamlStr = stringifyYaml(mcpConfig, { lineWidth: 120 });
+  await writeFile(join(mcpDir, 'simplycode-synced.yaml'), yamlStr, 'utf-8');
 }
