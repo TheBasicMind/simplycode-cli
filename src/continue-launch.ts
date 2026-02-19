@@ -8,7 +8,7 @@
 import { writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, execSync } from 'node:child_process';
 import * as clack from '@clack/prompts';
 import { getValidToken } from './auth.js';
 import { getGatewayUrl } from './gateway-client.js';
@@ -249,6 +249,45 @@ export async function showContinueExitMenu(
   }
 }
 
+// --- Continue CLI detection & install ---
+
+function isCnInstalled(): boolean {
+  try {
+    execSync('which cn', { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureCnInstalled(): Promise<boolean> {
+  if (isCnInstalled()) return true;
+
+  const shouldInstall = await clack.confirm({
+    message: 'Continue CLI (cn) is not installed. Install it now?',
+  });
+
+  if (clack.isCancel(shouldInstall) || !shouldInstall) {
+    clack.log.info('You can install it manually with: npm install -g @continuedev/cli');
+    return false;
+  }
+
+  const spinner = clack.spinner();
+  spinner.start('Installing Continue CLI...');
+
+  try {
+    execSync('npm install -g @continuedev/cli', { stdio: 'pipe', timeout: 120_000 });
+    spinner.stop('Continue CLI installed successfully');
+    return true;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    spinner.stop('Installation failed');
+    clack.log.error(`Failed to install Continue CLI: ${message}`);
+    clack.log.info('You can try manually: npm install -g @continuedev/cli');
+    return false;
+  }
+}
+
 // --- Launch Continue CLI ---
 
 const CLI_FLAGS = ['--login', '--status', '--reset', '--help', '--continue', '--import-limit'];
@@ -272,6 +311,12 @@ export async function launchContinueCli(opts?: {
   briefPath?: string;
   importLimit?: number;
 }): Promise<void> {
+  // Ensure Continue CLI is available before configuring
+  const installed = await ensureCnInstalled();
+  if (!installed) {
+    process.exit(1);
+  }
+
   const gatewayUrl = await getGatewayUrl();
   const accessToken = await getValidToken();
 
@@ -304,12 +349,7 @@ export async function launchContinueCli(opts?: {
     if (opts?.briefPath) {
       unlink(opts.briefPath).catch(() => {});
     }
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      clack.log.error('Continue CLI (cn) not found. Install it with:');
-      console.error('  npm install -g @continuedev/cli');
-    } else {
-      clack.log.error(`Failed to launch Continue CLI: ${err.message}`);
-    }
+    clack.log.error(`Failed to launch Continue CLI: ${err.message}`);
     process.exit(1);
   });
 
