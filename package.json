@@ -14,11 +14,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bundle": "npm run build && esbuild dist/index.js --bundle --platform=node --target=node20 --format=cjs --outfile=bundle/simplycode.cjs",
-    "build:binaries": "npm run bundle && pkg bundle/simplycode.cjs --out-path bin --targets node20-macos-arm64,node20-macos-x64,node20-linux-x64,node20-win-x64",
-    "build:binaries:mac-x64": "npm run bundle && pkg bundle/simplycode.cjs -t node20-macos-x64 -o bin/simplycode-macos-x64",
-    "build:binaries:mac-arm": "npm run bundle && pkg bundle/simplycode.cjs -t node20-macos-arm64 -o bin/simplycode-macos-arm64",
-    "build:binaries:linux": "npm run bundle && pkg bundle/simplycode.cjs -t node20-linux-x64 -o bin/simplycode-linux-x64",
-    "build:binaries:win": "npm run bundle && pkg bundle/simplycode.cjs -t node20-win-x64 -o bin/simplycode-win-x64.exe"
+    "build:binaries": "npm run bundle && npx @yao-pkg/pkg bundle/simplycode.cjs --out-path bin --targets node20-macos-arm64,node20-macos-x64,node20-linux-x64,node20-win-x64",
+    "build:binaries:mac-x64": "npm run bundle && npx @yao-pkg/pkg bundle/simplycode.cjs -t node20-macos-x64 -o bin/simplycode-macos-x64",
+    "build:binaries:mac-arm": "npm run bundle && npx @yao-pkg/pkg bundle/simplycode.cjs -t node20-macos-arm64 -o bin/simplycode-macos-arm64",
+    "build:binaries:linux": "npm run bundle && npx @yao-pkg/pkg bundle/simplycode.cjs -t node20-linux-x64 -o bin/simplycode-linux-x64",
+    "build:binaries:win": "npm run bundle && npx @yao-pkg/pkg bundle/simplycode.cjs -t node20-win-x64 -o bin/simplycode-win-x64.exe"
   },
   "engines": {
     "node": ">=18"
