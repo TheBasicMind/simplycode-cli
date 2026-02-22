@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build CLI Binaries & Create Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build binaries (all platforms)
+        run: npm run build:binaries
+
+      - name: Verify binaries were created
+        run: |
+          echo "Built binaries:"
+          ls -lh bin/
+          test -f bin/simplycode-macos-arm64 || { echo "Missing macOS ARM64 binary"; exit 1; }
+          test -f bin/simplycode-macos-x64   || { echo "Missing macOS x64 binary"; exit 1; }
+          test -f bin/simplycode-linux-x64   || { echo "Missing Linux x64 binary"; exit 1; }
+          test -f bin/simplycode-win-x64.exe || { echo "Missing Windows x64 binary"; exit 1; }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SimplyCode CLI ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            bin/simplycode-macos-arm64
+            bin/simplycode-macos-x64
+            bin/simplycode-linux-x64
+            bin/simplycode-win-x64.exe
